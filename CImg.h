@@ -2496,20 +2496,20 @@ namespace cimg_library {
     // Mandatory because Microsoft's _snprintf() and _vsnprintf() do not add the '\0' character
     // at the end of the string.
 #if cimg_OS==2 && defined(_MSC_VER)
-    inline int _snprintf(char *const s, const size_t size, const char *const format, ...) {
-      va_list ap;
-      va_start(ap,format);
-      const int result = _vsnprintf(s,size,format,ap);
-      va_end(ap);
-      return result;
-    }
-
     inline int _vsnprintf(char *const s, const size_t size, const char *const format, va_list ap) {
       int result = -1;
       cimg::mutex(6);
       if (size) result = _vsnprintf_s(s,size,_TRUNCATE,format,ap);
       if (result==-1) result = _vscprintf(format,ap);
       cimg::mutex(6,0);
+      return result;
+    }
+
+    inline int _snprintf(char *const s, const size_t size, const char *const format, ...) {
+      va_list ap;
+      va_start(ap,format);
+      const int result = _vsnprintf(s,size,format,ap);
+      va_end(ap);
       return result;
     }
 
@@ -2526,19 +2526,19 @@ namespace cimg_library {
       return result;
     }
 
+    inline int _vsnprintf(char *const s, const size_t size, const char* format, va_list ap) {
+      cimg::mutex(6);
+      const int result = std::vsnprintf(s,size,format,ap);
+      cimg::mutex(6,0);
+      return result;
+    }
+
     inline int _snprintf(char *const s, const size_t n, const char *const format, ...) {
       cimg::mutex(6);
       va_list args;
       va_start(args,format);
       const int result = std::vsnprintf(s,n,format,args);
       va_end(args);
-      cimg::mutex(6,0);
-      return result;
-    }
-
-    inline int _vsnprintf(char *const s, const size_t size, const char* format, va_list ap) {
-      cimg::mutex(6);
-      const int result = std::vsnprintf(s,size,format,ap);
       cimg::mutex(6,0);
       return result;
     }
@@ -3513,9 +3513,6 @@ namespace cimg_library {
     struct FFTW3_static {
       FFTW3_static() {
         fftw_init_threads();
-      }
-      ~FFTW3_static() {
-        fftw_cleanup_threads();
       }
     }; // struct FFTW3_static { ...
     static FFTW3_static _FFTW3_static;
@@ -13640,11 +13637,17 @@ namespace cimg_library {
        - It has been mainly defined for compatibility with STL naming conventions.
     **/
     T& back() {
+      if (is_empty()) throw CImgInstanceException(_cimg_instance
+                                                  "back(): Empty instance.",
+                                                  cimg_instance);
       return *(_data + size() - 1);
     }
 
     //! Return a reference to the last pixel value \const.
     const T& back() const {
+      if (is_empty()) throw CImgInstanceException(_cimg_instance
+                                                  "back(): Empty instance.",
+                                                  cimg_instance);
       return *(_data + size() - 1);
     }
 
@@ -16910,7 +16913,7 @@ namespace cimg_library {
                   } else add_opcode(mp_vector_init,arg1,size(arg1),1,arg3,0); // From scalar
                 } else { // Scalar
                   if (arg1!=arg3) {
-                    is_sth = code.size()?true:false;
+                    is_sth = code.size()>0;
                     CImg<ulongT> &pop = is_sth?code.back():CImg<ulongT>::empty();
                     mp_func fn = (mp_func)(pop?pop[0]:0);
                     if (is_sth)
@@ -17020,7 +17023,7 @@ namespace cimg_library {
                 _cimg_mp_check_type(arg2,2,3,size(arg1));
                 if (is_vector(arg2)) { // From vector
                   if (arg1!=arg2) {
-                    is_sth = code.size()?true:false;
+                    is_sth = code.size()>0;
                     CImg<ulongT> &pop = is_sth?code.back():CImg<ulongT>::empty();
                     mp_func fn = (mp_func)(pop?pop[0]:0);
                     if (is_sth &&
@@ -17066,7 +17069,7 @@ namespace cimg_library {
               if (is_reserved(arg1) && arg1>_cimg_mp_slot_c) { // Scalar variable: (s) = scalar
                 _cimg_mp_check_type(arg2,2,1,0);
                 if (arg1!=arg2) {
-                  is_sth = code.size()?true:false;
+                  is_sth = code.size()>0;
                   CImg<ulongT> &pop = is_sth?code.back():CImg<ulongT>::empty();
                   mp_func fn = (mp_func)(pop?pop[0]:0);
                   if (is_sth)
@@ -21049,7 +21052,7 @@ namespace cimg_library {
               arg1 = compile(ss4,se1,depth1,0,block_flags);
               if (is_const_scalar(arg1)) _cimg_mp_const_scalar(std::log(mem[arg1]));
 
-              is_sth = code.size()?true:false;
+              is_sth = code.size()>0;
               CImg<ulongT> &pop = is_sth?code.back():CImg<ulongT>::empty();
               mp_func fn = (mp_func)(pop?pop[0]:0);
 
@@ -22730,10 +22733,10 @@ namespace cimg_library {
                   arg3 = size(arg2);
                   arg4+=arg3;
                   CImg<ulongT>::vector(arg2,arg3).move_to(l_opcode);
-                  const CImg<ulongT> &rcode_back = rcode.back();
-                  is_sth&=p3>p1 && rcode_back[1]==arg2 &&
-                    (rcode_back[0]==(ulongT)mp_string_init ||
-                     rcode_back[0]==(ulongT)mp_vector_init) && variable_def.size()==p2 && !is_comp_vector(arg2);
+                  const CImg<ulongT> &rcode_back = rcode?rcode.back():CImg<ulongT>::const_empty();
+                  is_sth&=p3>p1 && rcode_back &&
+                    (rcode_back[0]==(ulongT)mp_string_init || rcode_back[0]==(ulongT)mp_vector_init) &&
+                    rcode_back[1]==arg2 && variable_def.size()==p2 && !is_comp_vector(arg2);
                   // ^^ Tricky part: detect if 'arg2' is a newly constructed vector not assigned to a variable
                   // (i.e. a vector-valued literal).
                 } else {
@@ -23453,10 +23456,10 @@ namespace cimg_library {
                 arg2 = size(arg1);
                 arg3+=arg2;
                 CImg<ulongT>::vector(arg1,arg2).move_to(l_opcode);
-                const CImg<ulongT> &rcode_back = rcode.back();
-                is_sth&=p3>p1 && rcode_back[1]==arg1 &&
-                  (rcode_back[0]==(ulongT)mp_string_init ||
-                   rcode_back[0]==(ulongT)mp_vector_init) && variable_def.size()==p2 && !is_comp_vector(arg1);
+                const CImg<ulongT> &rcode_back = rcode?rcode.back():CImg<ulongT>::const_empty();
+                is_sth&=p3>p1 && rcode_back &&
+                  (rcode_back[0]==(ulongT)mp_string_init || rcode_back[0]==(ulongT)mp_vector_init) &&
+                  rcode_back[1]==arg1 && variable_def.size()==p2 && !is_comp_vector(arg1);
                 // ^^ Tricky part: detect if 'arg1' is a newly constructed vector not assigned to a variable
                 // (i.e. a vector-valued literal).
               } else {
@@ -24182,7 +24185,7 @@ namespace cimg_library {
 
         // Search for built-in constant.
         if (cimg::type<double>::is_nan(val)) return _cimg_mp_slot_nan;
-        if (val==(double)(int)val) {
+        if (val>=-5 && val<=10 && val==(double)(int)val) {
           if (val>=0 && val<=10) return (unsigned int)val;
           if (val<0 && val>=-5) return (unsigned int)(10 - val);
         }
@@ -49016,9 +49019,9 @@ namespace cimg_library {
                                    const float radius=50, const float size_z=100, const unsigned int subdivisions=24) {
       primitives.assign();
       if (!subdivisions) return CImg<floatT>();
-      CImgList<floatT> vertices(2,1,3,1,1,
-                                0.,0.,0.,
-                                0.,0.,size_z);
+      CImgList<floatT> vertices(2);
+      CImg<floatT>::vector(0,0,0).move_to(vertices[0]);
+      CImg<floatT>::vector(0,0,size_z).move_to(vertices[1]);
       for (float delta = 360.f/subdivisions, angle = 0; angle<360; angle+=delta) {
         const float a = (float)(angle*cimg::PI/180);
         CImg<floatT>::vector((float)(radius*std::cos(a)),(float)(radius*std::sin(a)),0.f).move_to(vertices);
@@ -64812,12 +64815,18 @@ namespace cimg_library {
     //! Return a reference to the last image of the list.
     /**
     **/
-    const CImg<T>& back() const {
+    CImg<T>& back() {
+      if (is_empty()) throw CImgInstanceException(_cimglist_instance
+                                                  "back(): Empty instance.",
+                                                  cimglist_instance);
       return *(_data + _width - 1);
     }
 
     //! Return a reference to the last image of the list \const.
-    CImg<T>& back() {
+    const CImg<T>& back() const {
+      if (is_empty()) throw CImgInstanceException(_cimglist_instance
+                                                  "back(): Empty instance.",
+                                                  cimglist_instance);
       return *(_data + _width - 1);
     }
 
